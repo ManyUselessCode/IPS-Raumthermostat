@@ -85,7 +85,7 @@ class Raumthermostat extends IPSModule
             'USE_ICON_FALSE' => false,
             'USAGE_TYPE'     => 0
         ], 4);
-        $this->RegisterVariableBoolean('Automatik', 'Automatik', [
+        $this->RegisterVariableBoolean('Automatik', 'Zeitsteuerung', [
             'PRESENTATION'   => self::DARSTELLUNG_SCHALTER,
             'ICON_TRUE'      => 'calendar-clock',
             'ICON_FALSE'     => 'calendar-clock',
@@ -364,8 +364,8 @@ class Raumthermostat extends IPSModule
 
     /**
      * Ordnet die Variablen für die Kachel-Visualisierung, gleich in jedem Raum:
-     * Ist, Soll, Ventil Status, Heizen, Automatik; Soll Tag, Soll Nacht und Zeitplan nur mit
-     * Automatik (siehe AutomatikAnwenden), alles andere ist versteckt.
+     * Ist, Soll, Ventil Status, Heizen, Zeitsteuerung (Ident Automatik); Soll Tag, Soll Nacht und Zeitplan nur mit
+     * Zeitsteuerung (siehe AutomatikAnwenden), alles andere ist versteckt.
      * RegisterVariable ändert Name und Position bestehender Variablen nicht, deshalb hier.
      */
     private function KachelOrdnen(): void
@@ -377,6 +377,7 @@ class Raumthermostat extends IPSModule
             IPS_SetHidden($id, false);
         }
         IPS_SetName($this->GetIDForIdent('Ventil'), 'Ventil Status');
+        IPS_SetName($this->GetIDForIdent('Automatik'), 'Zeitsteuerung'); // hieß bis 1.4 "Automatik", der Ident bleibt
         foreach (['SollTag' => 6, 'SollNacht' => 7, 'Zeitplan' => 8] as $ident => $position) {
             $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
             if ($id !== false) {
@@ -647,10 +648,10 @@ class Raumthermostat extends IPSModule
         }
         $this->SetValue('Automatik', $an);
         $this->SetBuffer('Handwert', '');
-        $this->Grund('Automatik ' . ($an ? 'an' : 'aus') . ': ' . $ausloeser);
+        $this->Grund('Zeitsteuerung ' . ($an ? 'an' : 'aus') . ': ' . $ausloeser);
         $this->AutomatikAnwenden();
         $this->RaumwertAusZeitplan();
-        $this->SollBerechnen('Automatik');
+        $this->SollBerechnen('Zeitsteuerung');
     }
 
     private function HeizenSetzen(bool $an, string $ausloeser): void

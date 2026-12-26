@@ -33,9 +33,9 @@ Sichtbar in dieser Reihenfolge (das Modul setzt sie bei jedem Übernehmen):
 - **Soll:** Sollwert, 5–30 °C in 0,1-K-Schritten. Zeigt den Wert, auf den geregelt wird (siehe Sollwert). Aus Skripten: `RAUMTHERMOSTAT_SetzeSoll(ID, Soll, Grund)`.
 - **Ventil Status:** offen oder zu, aus der Status-Variable (Ident `Ventil`).
 - **Heizen:** aus = Frostschutz.
-- **Automatik:** an = der Zeitplan gibt den Raumwert vor, aus = nur von Hand.
-- **Soll Tag, Soll Nacht:** Temperaturen für die beiden Stufen des Zeitplans (Vorgabe 21 °C und 18 °C). Nur mit Automatik sichtbar.
-- **Zeitplan:** Wochenplan mit den Aktionen Tag und Nacht, den die Instanz selbst anlegt. Vorgabe: rund um die Uhr Tag. Nur mit Automatik sichtbar und aktiv.
+- **Zeitsteuerung** (Ident `Automatik`): an = der Zeitplan gibt den Raumwert vor, aus = nur von Hand.
+- **Soll Tag, Soll Nacht:** Temperaturen für die beiden Stufen des Zeitplans (Vorgabe 21 °C und 18 °C). Nur mit Zeitsteuerung sichtbar.
+- **Zeitplan:** Wochenplan mit den Aktionen Tag und Nacht, den die Instanz selbst anlegt. Vorgabe: rund um die Uhr Tag. Nur mit Zeitsteuerung sichtbar und aktiv.
 
 Versteckt:
 
@@ -49,16 +49,16 @@ In dieser Reihenfolge: Fenster länger offen → Frostschutz. Heizen aus → Fro
 
 Der Raumwert („Soll gemerkt“):
 
-| Ereignis | Automatik an | Automatik aus |
+| Ereignis | Zeitsteuerung an | Zeitsteuerung aus |
 |---|---|---|
 | Soll von Hand oder per Skript | gilt bis zum nächsten Schaltpunkt | gilt dauerhaft |
 | Schaltpunkt | Zeitplanwert | keine Wirkung |
 | Soll Tag/Nacht geändert | gilt sofort, außer ein Handwert gilt | keine Wirkung |
 | Neustart, Übernehmen, `RAUMTHERMOSTAT_Aktualisieren(ID)` | Zeitplanwert | bleibt |
-| Automatik einschalten | Zeitplanwert | – |
-| Automatik ausschalten | – | bleibt |
+| Zeitsteuerung einschalten | Zeitplanwert | – |
+| Zeitsteuerung ausschalten | – | bleibt |
 
-Wird Soll während eines Vorrangs von Hand gesetzt, merkt sich das Modul den Wert und wendet ihn danach an. Ein geänderter Zeitplan wirkt ab dem nächsten Schaltpunkt. Neue Instanzen starten mit Automatik aus und Soll Tag; beim Update von 1.2 folgt die Automatik dem Zustand des Zeitplans.
+Wird Soll während eines Vorrangs von Hand gesetzt, merkt sich das Modul den Wert und wendet ihn danach an. Ein geänderter Zeitplan wirkt ab dem nächsten Schaltpunkt. Neue Instanzen starten mit Zeitsteuerung aus und Soll Tag; beim Update von 1.2 folgt die Zeitsteuerung dem Zustand des Zeitplans.
 
 ### Regelung
 
