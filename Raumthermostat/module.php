@@ -9,6 +9,7 @@ declare(strict_types=1);
  * Urlaub haben Vorrang, "Soll" ist das Ergebnis. Regelt das Ventil als Zweipunktregler und überwacht den Temperaturfühler.
  * Heizphase, Frostschutz, Urlaub und Urlaubs-Soll kommen aus der Heizzentrale.
  * Der Zustand des Ventils kommt immer aus der Status-Variable, nie aus der Befehlsinstanz.
+ * "Weitere Ventile" sind Heizkreise desselben Raums, sie folgen dem ersten Ventil.
  */
 class Raumthermostat extends IPSModule
 {
@@ -37,7 +38,7 @@ class Raumthermostat extends IPSModule
 
     private const STATUS_FEHLER = 201;
     private const STATUS_KEINE_ZENTRALE = 202;
-    private const BEFEHL_SPERRE_S = 5;      // so lange zählt eine Ventiländerung als eigene
+    private const BEFEHL_SPERRE_S = 15;     // so lange zählt eine Ventiländerung als eigene (Aktoren melden bis 8 s später)
     private const START_WARTEN_MS = 60000;  // Gateway und Bus nach dem Start abwarten
     private const ANTWORT_WARTEN_MS = 5000; // Zeit für die Antworten auf die Leseanfragen
 
@@ -51,6 +52,7 @@ class Raumthermostat extends IPSModule
         $this->RegisterPropertyInteger('IstID', 0);
         $this->RegisterPropertyInteger('VentilSchaltenID', 0);
         $this->RegisterPropertyInteger('VentilStatusID', 0);
+        $this->RegisterPropertyString('WeitereVentile', '[]');
         $this->RegisterPropertyFloat('Toleranz', 0.3);
         $this->RegisterPropertyInteger('FuehlerZeitgrenze', 30);
         $this->RegisterPropertyFloat('UrlaubSoll', 0);
@@ -156,9 +158,11 @@ class Raumthermostat extends IPSModule
         if (!$Data[1]) {
             return; // alles andere nur, wenn sich der Wert geändert hat
         }
-        if ($SenderID == $this->ReadPropertyInteger('VentilStatusID')) {
-            $this->VentilGemeldet((bool) $Data[0]);
-            return;
+        foreach ($this->Ventile() as $ventil) {
+            if ($SenderID == $ventil['StatusID']) {
+                $this->VentilGemeldet($ventil['Name'], (bool) $Data[0]);
+                return;
+            }
         }
         foreach ($this->Liste('Fenster') as $fenster) {
             if ($fenster['VariableID'] == $SenderID) {
@@ -271,10 +275,12 @@ class Raumthermostat extends IPSModule
         }
 
         $this->RegisterMessage($ist, VM_UPDATE);
-        $this->RegisterMessage($status, VM_UPDATE);
         $this->RegisterReference($ist);
-        $this->RegisterReference($schalten);
-        $this->RegisterReference($status);
+        foreach ($this->Ventile() as $ventil) {
+            $this->RegisterMessage($ventil['StatusID'], VM_UPDATE);
+            $this->RegisterReference($ventil['SchaltenID']);
+            $this->RegisterReference($ventil['StatusID']);
+        }
         $this->RegisterReference($zentrale);
         foreach (self::ZENTRALE_IDENTS as $ident) {
             $this->RegisterMessage($this->ZentraleVariable($ident), VM_UPDATE);
@@ -334,11 +340,14 @@ class Raumthermostat extends IPSModule
         if (!IPS_VariableExists($this->ReadPropertyInteger('IstID'))) {
             $falsch[] = 'Ist-Temperatur ' . $this->ReadPropertyInteger('IstID');
         }
-        if (!IPS_InstanceExists($this->ReadPropertyInteger('VentilSchaltenID'))) {
-            $falsch[] = 'Ventil Schalten ' . $this->ReadPropertyInteger('VentilSchaltenID');
-        }
-        if (!IPS_VariableExists($this->ReadPropertyInteger('VentilStatusID'))) {
-            $falsch[] = 'Ventil Status ' . $this->ReadPropertyInteger('VentilStatusID');
+        foreach ($this->Ventile() as $ventil) {
+            $zusatz = $ventil['Name'] == '' ? '' : ' (' . $ventil['Name'] . ')';
+            if (!IPS_InstanceExists($ventil['SchaltenID'])) {
+                $falsch[] = 'Ventil Schalten ' . $ventil['SchaltenID'] . $zusatz;
+            }
+            if (!IPS_VariableExists($ventil['StatusID'])) {
+                $falsch[] = 'Ventil Status ' . $ventil['StatusID'] . $zusatz;
+            }
         }
         foreach ($this->Liste('Fenster') as $fenster) {
             if (!IPS_VariableExists($fenster['VariableID'])) {
@@ -547,15 +556,16 @@ class Raumthermostat extends IPSModule
     /**
      * Zweipunktregler: Ventil auf, wenn Ist unter Soll minus Toleranz fällt, zu, wenn Ist
      * über Soll plus Toleranz steigt. Ein Befehl geht nur, wenn der Status abweicht.
+     * Im Sollbereich gleichen sich weitere Ventile an das erste an, aber nicht, solange
+     * die Meldungen zum letzten Befehl noch ausstehen können.
      */
     private function VentilRegeln(): void
     {
         if ($this->GetStatus() != IS_ACTIVE) {
             return;
         }
-        $offen = $this->VentilOffen();
         if ($this->GetValue('Fuehlerausfall') != self::AUSFALL_NEIN) {
-            if ($offen) {
+            if ($this->VentilOffen()) {
                 $this->VentilSchalten(false, 'Ventil zu: Fühler ausgefallen');
             }
             return;
@@ -563,10 +573,20 @@ class Raumthermostat extends IPSModule
         $ist = (float) GetValue($this->ReadPropertyInteger('IstID'));
         $soll = (float) $this->GetValue('Soll');
         $toleranz = $this->ReadPropertyFloat('Toleranz');
-        if ($ist < $soll - $toleranz && !$offen) {
-            $this->VentilSchalten(true, 'Ventil auf: ' . $this->Temperatur($ist) . ' < ' . $this->Temperatur($soll - $toleranz));
-        } elseif ($ist > $soll + $toleranz && $offen) {
-            $this->VentilSchalten(false, 'Ventil zu: ' . $this->Temperatur($ist) . ' > ' . $this->Temperatur($soll + $toleranz));
+        if ($ist < $soll - $toleranz) {
+            if (count($this->VentileAbweichend(true)) > 0) {
+                $this->VentilSchalten(true, 'Ventil auf: ' . $this->Temperatur($ist) . ' < ' . $this->Temperatur($soll - $toleranz));
+            }
+        } elseif ($ist > $soll + $toleranz) {
+            if (count($this->VentileAbweichend(false)) > 0) {
+                $this->VentilSchalten(false, 'Ventil zu: ' . $this->Temperatur($ist) . ' > ' . $this->Temperatur($soll + $toleranz));
+            }
+        } elseif (time() - (int) $this->GetBuffer('Befehl') > self::BEFEHL_SPERRE_S) {
+            $erstes = GetValueBoolean($this->ReadPropertyInteger('VentilStatusID'));
+            $namen = array_column($this->VentileAbweichend($erstes), 'Name');
+            if (count($namen) > 0) {
+                $this->VentilSchalten($erstes, 'Ventil ' . implode(', ', $namen) . ($erstes ? ' auf' : ' zu') . ': folgt dem ersten Ventil');
+            }
         }
     }
 
@@ -654,11 +674,11 @@ class Raumthermostat extends IPSModule
         $this->Regeln();
     }
 
-    private function VentilGemeldet(bool $offen): void
+    private function VentilGemeldet(string $name, bool $offen): void
     {
-        $this->SetValue('Ventil', $offen);
+        $this->SetValue('Ventil', $this->VentilOffen());
         if (time() - (int) $this->GetBuffer('Befehl') > self::BEFEHL_SPERRE_S) {
-            $this->Grund('Ventil ' . ($offen ? 'offen' : 'zu') . ': von Extern');
+            $this->Grund('Ventil ' . ($name == '' ? '' : $name . ' ') . ($offen ? 'offen' : 'zu') . ': von Extern');
         }
         $this->SollabweichungSetzen();
     }
@@ -764,8 +784,10 @@ class Raumthermostat extends IPSModule
     {
         $this->SetBuffer('Befehl', (string) time());
         $this->Grund($grund);
-        if (!@KNX_WriteDPT1($this->ReadPropertyInteger('VentilSchaltenID'), $offen)) {
-            $this->LogMessage('Ventil schalten fehlgeschlagen: ' . $this->ReadPropertyInteger('VentilSchaltenID'), KL_ERROR);
+        foreach ($this->VentileAbweichend($offen) as $ventil) {
+            if (!@KNX_WriteDPT1($ventil['SchaltenID'], $offen)) {
+                $this->LogMessage('Ventil schalten fehlgeschlagen: ' . $ventil['SchaltenID'], KL_ERROR);
+            }
         }
     }
 
@@ -775,7 +797,9 @@ class Raumthermostat extends IPSModule
             $this->SetBuffer('StartSchritt', 'Pruefen');
             $this->SetTimerInterval('Start', self::ANTWORT_WARTEN_MS);
             if ($this->GetStatus() == IS_ACTIVE) {
-                $this->StatusAnfragen($this->ReadPropertyInteger('VentilStatusID'));
+                foreach ($this->Ventile() as $ventil) {
+                    $this->StatusAnfragen($ventil['StatusID']);
+                }
                 $this->StatusAnfragen($this->ReadPropertyInteger('IstID'));
             }
             return;
@@ -858,10 +882,42 @@ class Raumthermostat extends IPSModule
         return $id > 0 ? GetValue($id) : $vorgabe;
     }
 
+    /**
+     * Alle Ventile des Raums, das erste (ohne Namen) führt.
+     */
+    private function Ventile(): array
+    {
+        $ventile = [[
+            'Name'       => '',
+            'SchaltenID' => $this->ReadPropertyInteger('VentilSchaltenID'),
+            'StatusID'   => $this->ReadPropertyInteger('VentilStatusID')
+        ]];
+        foreach ($this->Liste('WeitereVentile') as $ventil) {
+            $ventile[] = [
+                'Name'       => (string) ($ventil['Name'] ?? ''),
+                'SchaltenID' => (int) ($ventil['SchaltenID'] ?? 0),
+                'StatusID'   => (int) ($ventil['StatusID'] ?? 0)
+            ];
+        }
+        return $ventile;
+    }
+
+    /**
+     * Ventile, deren Status nicht dem gewünschten Stand entspricht.
+     */
+    private function VentileAbweichend(bool $offen): array
+    {
+        return array_values(array_filter($this->Ventile(), function ($ventil) use ($offen) {
+            return (IPS_VariableExists($ventil['StatusID']) && GetValueBoolean($ventil['StatusID'])) != $offen;
+        }));
+    }
+
+    /**
+     * Mindestens ein Ventil ist offen. So läuft die Pumpe, bis alle zu sind.
+     */
     private function VentilOffen(): bool
     {
-        $id = $this->ReadPropertyInteger('VentilStatusID');
-        return IPS_VariableExists($id) && GetValueBoolean($id);
+        return count($this->VentileAbweichend(false)) > 0;
     }
 
     private function Grund(string $text): void

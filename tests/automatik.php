@@ -26,6 +26,8 @@ const VENTIL_STATUS = 61;
 const FENSTER = 62;
 const FENSTER2 = 63;
 const VENTIL_SCHALTEN = 70;
+const VENTIL2_STATUS = 64;
+const VENTIL2_SCHALTEN = 71;
 const PLAN = 900;
 
 class Welt
@@ -35,6 +37,7 @@ class Welt
     public static array $hidden = [];
     public static array $ereignis = [];
     public static array $ventil = [];   // Befehle auf das Ventil
+    public static array $ventil2 = [];  // Befehle auf das weitere Ventil
     public static int $naechste = 100;
 
     public static function variable(int $id, $wert, int $zeit = 0): void
@@ -120,7 +123,7 @@ function IPS_SetEventActive($id, $a) { Welt::$ereignis['EventActive'] = $a; }
 function IPS_GetEvent($id) { return Welt::$ereignis; }
 function IPS_GetInstanceListByModuleID($g) { return []; }
 function IPS_VariableExists($id) { return isset(Welt::$v[$id]); }
-function IPS_InstanceExists($id) { return in_array($id, [ZENTRALE, VENTIL_SCHALTEN], true); }
+function IPS_InstanceExists($id) { return in_array($id, [ZENTRALE, VENTIL_SCHALTEN, VENTIL2_SCHALTEN], true); }
 function IPS_GetInstance($id) { return ['ModuleInfo' => ['ModuleID' => '{3581511F-55BB-4D47-A922-CEA2D4118A59}']]; }
 function IPS_GetVariable($id) { return ['VariableUpdated' => Welt::$v[$id]['Updated'], 'VariableChanged' => Welt::$v[$id]['Changed']]; }
 function GetValue($id) { return Welt::$v[$id]['Wert']; }
@@ -129,6 +132,11 @@ function IPS_Sleep($ms) {}
 function HEIZZENTRALE_Push($id, $t, $x) {}
 function KNX_WriteDPT1($id, $an)
 {
+    if ($id == VENTIL2_SCHALTEN) {
+        Welt::$ventil2[] = $an;
+        Welt::setze(VENTIL2_STATUS, $an);
+        return true;
+    }
     Welt::$ventil[] = $an;
     Welt::setze(VENTIL_STATUS, $an);
     return true;
@@ -151,10 +159,11 @@ function pruefe($ist, $soll, string $text): void
 /** Neue Welt mit einer frisch übernommenen Instanz. $vorher läuft zwischen Create und ApplyChanges. */
 function raum(?callable $vorher = null, array $eigenschaften = []): Raumthermostat
 {
-    Welt::$v = Welt::$ident = Welt::$hidden = Welt::$ereignis = Welt::$ventil = [];
+    Welt::$v = Welt::$ident = Welt::$hidden = Welt::$ereignis = Welt::$ventil = Welt::$ventil2 = [];
     Welt::$naechste = 100;
     Welt::variable(IST, 21.0, time());
     Welt::variable(VENTIL_STATUS, false, time());
+    Welt::variable(VENTIL2_STATUS, false, time());
     Welt::variable(FENSTER, false, time() - 9999);
     Welt::variable(FENSTER2, false, time() - 9999);
     foreach (['Heizphase' => true, 'Frostschutz' => 7.0, 'Urlaub' => false, 'UrlaubSoll' => 16.0] as $ident => $wert) {
@@ -410,6 +419,57 @@ pruefe(Welt::$ereignis['EventActive'], true, 'inaktiv: Automatik schaltet den Ze
 // Neu: erst Soll Tag setzen, dann konfigurieren
 $m = raum(fn (Raumthermostat $m) => $m->RequestAction('SollTag', 14.0));
 pruefe([w('Soll'), w('SollGemerkt'), Welt::$ventil], [14.0, 14.0, []], 'neu mit Soll Tag 14: kein Ventil auf');
+
+// Weitere Ventile folgen dem ersten
+$zwei = ['WeitereVentile' => json_encode([['Name' => 'Flur', 'SchaltenID' => VENTIL2_SCHALTEN, 'StatusID' => VENTIL2_STATUS]])];
+$ist = function (Raumthermostat $m, float $wert): void {
+    Welt::$ventil = Welt::$ventil2 = [];
+    Welt::setze(IST, $wert);
+    $m->MessageSink(0, IST, VM_UPDATE, [$wert, true]);
+};
+$melden = function (Raumthermostat $m, int $id, bool $offen): void {
+    Welt::setze($id, $offen);
+    $m->MessageSink(0, $id, VM_UPDATE, [$offen, true]);
+};
+$m = raum(null, $zwei);
+pruefe([$m->status, Welt::$ventil, Welt::$ventil2], [IS_ACTIVE, [], []], 'zwei Ventile: Anlegen im Sollbereich schaltet nichts');
+$ist($m, 20.0);
+pruefe([Welt::$ventil, Welt::$ventil2], [[true], [true]], 'zwei Ventile: kalt, beide auf');
+$ist($m, 19.9);
+pruefe([Welt::$ventil, Welt::$ventil2], [[], []], 'zwei Ventile: schon auf, kein Befehl');
+$melden($m, VENTIL2_STATUS, false);
+$ist($m, 19.8);
+pruefe([Welt::$ventil, Welt::$ventil2], [[], [true]], 'zwei Ventile: nur das abweichende bekommt den Befehl');
+$ist($m, 21.4);
+pruefe([Welt::$ventil, Welt::$ventil2, w('Sollabweichung')], [[false], [false], 0.4], 'zwei Ventile: warm, beide zu');
+
+// Im Sollbereich angleichen, aber erst wenn die Meldungen da sein müssen
+$ist($m, 21.0);
+$melden($m, VENTIL2_STATUS, true);
+pruefe([w('Ventil'), w('Sollabweichung')], [true, -0.3], 'eines offen: Ventil offen, Bedarf bleibt');
+$ist($m, 21.0);
+pruefe([Welt::$ventil, Welt::$ventil2], [[], []], 'Sollbereich: kurz nach dem Befehl kein Angleichen');
+$m->puffer['Befehl'] = (string) (time() - 60);
+$melden($m, VENTIL2_STATUS, true);
+$ist($m, 21.0);
+pruefe([Welt::$ventil, Welt::$ventil2, w('Grund')], [[], [false], 'Ventil Flur zu: folgt dem ersten Ventil'], 'Sollbereich: folgt dem ersten');
+$m->puffer['Befehl'] = (string) (time() - 60);
+$melden($m, VENTIL2_STATUS, true);
+pruefe(w('Grund'), 'Ventil Flur offen: von Extern', 'von außen: Name im Grund');
+
+// Fühlerausfall schließt alle, auch wenn nur das weitere offen ist
+$m->RequestAction('FuehlerAusgefallen', 0);
+pruefe([Welt::$v[VENTIL_STATUS]['Wert'], Welt::$v[VENTIL2_STATUS]['Wert']], [false, false], 'Fühlerausfall: alle zu');
+
+// Lüften schließt alle
+$m = raum(null, $zwei);
+$ist($m, 20.0);
+fenster($m, FENSTER, true, 200);
+pruefe([Welt::$v[VENTIL_STATUS]['Wert'], Welt::$v[VENTIL2_STATUS]['Wert']], [false, false], 'Fenster: alle zu');
+
+// Fehlende Objekte eines weiteren Ventils
+$m = raum(null, ['WeitereVentile' => json_encode([['Name' => 'Flur', 'SchaltenID' => 999, 'StatusID' => VENTIL2_STATUS]])]);
+pruefe($m->status == IS_ACTIVE, false, 'weiteres Ventil fehlt: nicht aktiv');
 
 echo "$pruefungen Prüfungen, $fehler Fehler\n";
 exit($fehler ? 1 : 0);

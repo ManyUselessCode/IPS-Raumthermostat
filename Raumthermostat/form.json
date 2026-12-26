@@ -14,6 +14,19 @@
     { "type": "SelectInstance", "name": "VentilSchaltenID", "caption": "Ventil Schalten (Instanz)" },
     { "type": "SelectVariable", "name": "VentilStatusID", "caption": "Ventil Status (Variable)" },
     {
+      "type": "List",
+      "name": "WeitereVentile",
+      "caption": "Weitere Ventile (Heizkreise desselben Raums, folgen dem ersten Ventil)",
+      "rowCount": 3,
+      "add": true,
+      "delete": true,
+      "columns": [
+        { "caption": "Name", "name": "Name", "width": "200px", "add": "", "edit": { "type": "ValidationTextBox" } },
+        { "caption": "Ventil Schalten (Instanz)", "name": "SchaltenID", "width": "300px", "add": 0, "edit": { "type": "SelectInstance" } },
+        { "caption": "Ventil Status (Variable)", "name": "StatusID", "width": "auto", "add": 0, "edit": { "type": "SelectVariable" } }
+      ]
+    },
+    {
       "type": "NumberSpinner",
       "name": "Toleranz",
       "caption": "Toleranz",

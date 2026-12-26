@@ -21,6 +21,7 @@ Einstellung: die Kachel-Visualisierung, über die Push-Nachrichten gehen (option
 ### Einstellungen
 
 - Heizzentrale, Ist-Temperatur (Variable), Ventil Schalten (KNX-DPT-1-Instanz), Ventil Status (Variable).
+- Weitere Ventile (optional): Heizkreise desselben Raums, je Zeile Name, Ventil Schalten und Ventil Status. Sie folgen dem ersten Ventil.
 - Toleranz (Vorgabe 0,3 K), Fühler ausgefallen nach (Vorgabe 30 Minuten), Abweichender Urlaubs-Soll (0 = Wert der Zentrale).
 - Fensterkontakte (optional, an = offen) und Fenster offen ab (Vorgabe 2 Minuten).
 
@@ -62,6 +63,8 @@ Wird Soll während eines Vorrangs von Hand gesetzt, merkt sich das Modul den Wer
 ### Regelung
 
 Zweipunktregler: Das Ventil öffnet, wenn die Ist-Temperatur unter Soll minus Toleranz fällt, und schließt, wenn sie über Soll plus Toleranz steigt. Der Zustand kommt aus der Status-Variable, ein Befehl geht nur bei Abweichung. Schaltet jemand das Ventil von außen, steht „von Extern“ im Grund.
+
+Mit weiteren Ventilen bekommt jedes den Befehl, dessen Status abweicht. Im Sollbereich gleichen sie sich an das erste an, frühestens 15 Sekunden nach dem letzten Befehl. „Ventil Status“ ist offen, solange eines offen ist.
 
 ### Fühlerüberwachung
 
