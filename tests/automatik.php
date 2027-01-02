@@ -272,6 +272,19 @@ pruefe(w('Soll'), 19.5, 'manuell: Übernehmen');
 $m = neustart($m);
 pruefe([w('Soll'), w('SollGemerkt')], [19.5, 19.5], 'manuell: Neustart');
 
+// Anstoß von außen nach dem Start: sofort rechnen, wirkt einmal je Start
+$m->MessageSink(0, 0, IPS_KERNELMESSAGE, [KR_READY]);
+pruefe($m->timer['Start'] >= 300000 && $m->timer['Start'] <= 360000, true, 'Start: wartet 5 bis 6 Minuten auf den Anstoß');
+Welt::setze(Welt::$ident[ZENTRALE]['Urlaub'], true);
+pruefe(w('Soll'), 19.5, 'Start: rechnet noch nicht');
+$m->RequestAction('Startzustand', 0);
+pruefe([w('Soll'), $m->timer['Start']], [16.0, 0], 'Anstoß: rechnet, Timer aus');
+Welt::setze(Welt::$ident[ZENTRALE]['Urlaub'], false);
+$m->RequestAction('Startzustand', 0);
+pruefe(w('Soll'), 16.0, 'zweiter Anstoß ohne Wirkung');
+zentrale($m, 'Urlaub', false);
+pruefe(w('Soll'), 19.5, 'danach wieder der Raumwert');
+
 // Vorrang ohne Automatik, danach wieder der Raumwert
 zentrale($m, 'Urlaub', true);
 pruefe([w('Soll'), w('SollGemerkt'), w('Grund')], [16.0, 19.5, 'Soll 16,0: Urlaub'], 'Urlaub an');

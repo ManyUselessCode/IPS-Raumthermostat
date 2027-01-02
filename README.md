@@ -72,7 +72,7 @@ Kommt länger als die Zeitgrenze kein Messwert, gilt der Fühler als ausgefallen
 
 ### Start
 
-Nach dem Start wartet das Modul eine Minute, liest Ventil Status und Temperatur vom Bus und rechnet dann. Eine noch laufende Fensterverzögerung setzt es fort. Fensterkontakte liest es nicht ein.
+Nach dem Start wartet das Modul auf den Anstoß `IPS_RequestAction(ID, "Startzustand", 0)` aus einem Skript, das vorher Ventil Status und Temperatur gelesen hat, und rechnet dann. Kommt er nicht, liest es beides nach 5 bis 6 Minuten selbst. Eine noch laufende Fensterverzögerung setzt es fort. Fensterkontakte liest es nicht ein.
 
 ## Aufzeichnung
 

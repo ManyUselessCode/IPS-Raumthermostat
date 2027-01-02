@@ -39,7 +39,8 @@ class Raumthermostat extends IPSModule
     private const STATUS_FEHLER = 201;
     private const STATUS_KEINE_ZENTRALE = 202;
     private const BEFEHL_SPERRE_S = 15;     // so lange zählt eine Ventiländerung als eigene (Aktoren melden bis 8 s später)
-    private const START_WARTEN_MS = 60000;  // Gateway und Bus nach dem Start abwarten
+    private const START_WARTEN_MS = 300000; // so lange wartet das Modul nach dem Start auf den Anstoß von außen
+    private const START_STREUUNG_MS = 60000; // ohne Anstoß: zufällig verteilt, damit nicht alle Instanzen zugleich starten
     private const ANTWORT_WARTEN_MS = 5000; // Zeit für die Antworten auf die Leseanfragen
 
     private const ZENTRALE_IDENTS = ['Heizphase', 'Frostschutz', 'Urlaub', 'UrlaubSoll'];
@@ -144,7 +145,7 @@ class Raumthermostat extends IPSModule
             if ($Data[0] == KR_READY) {
                 $this->Einrichten(true);
                 $this->SetBuffer('StartSchritt', 'Lesen');
-                $this->SetTimerInterval('Start', self::START_WARTEN_MS);
+                $this->SetTimerInterval('Start', self::START_WARTEN_MS + random_int(0, self::START_STREUUNG_MS));
             }
             return;
         }
@@ -205,6 +206,9 @@ class Raumthermostat extends IPSModule
                 $aktion = (int) $Value;
                 $this->RaumwertAusZeitplan();
                 $this->SollBerechnen('Zeitplan ' . (self::AKTION_NAME[$aktion] ?? (string) $aktion));
+                break;
+            case 'Startzustand':
+                $this->Startzustand();
                 break;
             case 'StartSchritt':
                 $this->StartSchritt();
@@ -789,6 +793,18 @@ class Raumthermostat extends IPSModule
             if (!@KNX_WriteDPT1($ventil['SchaltenID'], $offen)) {
                 $this->LogMessage('Ventil schalten fehlgeschlagen: ' . $ventil['SchaltenID'], KL_ERROR);
             }
+        }
+    }
+
+    /**
+     * Anstoß von außen nach dem Start, wenn die Zustände schon vom Bus gelesen sind: gleich prüfen,
+     * ohne selbst zu lesen. Wirkt einmal je Start, sonst bleibt er ohne Folgen.
+     */
+    private function Startzustand(): void
+    {
+        if ($this->GetBuffer('StartSchritt') != '') {
+            $this->SetBuffer('StartSchritt', 'Pruefen');
+            $this->StartSchritt();
         }
     }
 
